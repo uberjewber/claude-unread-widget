@@ -47,8 +47,8 @@ class ClaudeNotificationListener : NotificationListenerService() {
         reason: Int,
     ) {
         if (!isClaude(sbn)) return
-        // Swipe / clear-all = dismissed. Click / app-cancel = you opened that chat (answered).
-        // Anything else (timeout, snooze, reboot, app update) keeps the item outstanding.
+        // Click / app-cancel = you opened that chat (answered). Anything else (swipe, clear all,
+        // timeout, snooze, reboot, app update) keeps the item outstanding.
         if (reason in CLEAR_REASONS) {
             contentIntents.remove(sbn.key)
             if (UnreadStore.remove(this, sbn.key)) refreshWidget()
@@ -92,13 +92,12 @@ class ClaudeNotificationListener : NotificationListenerService() {
                 f and Notification.FLAG_FOREGROUND_SERVICE == 0
         }
 
+        // Swiping a notification away (or Clear all) only clears the shade; the widget keeps
+        // the row until the chat is actually opened, or it's cleared from the widget.
         private val CLEAR_REASONS = setOf(
-            NotificationListenerService.REASON_CANCEL,                // swiped away
-            NotificationListenerService.REASON_CANCEL_ALL,            // "Clear all" in the shade
-            NotificationListenerService.REASON_CLICK,                 // tapped -> opened the chat
-            NotificationListenerService.REASON_APP_CANCEL,            // Claude cleared it (chat viewed in app)
+            NotificationListenerService.REASON_CLICK,          // tapped -> opened the chat
+            NotificationListenerService.REASON_APP_CANCEL,     // Claude cleared it (chat viewed in app)
             NotificationListenerService.REASON_APP_CANCEL_ALL,
-            NotificationListenerService.REASON_GROUP_SUMMARY_CANCELED // group swiped away
         )
 
         const val CLAUDE_PACKAGE = "com.anthropic.claude"

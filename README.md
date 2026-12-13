@@ -4,8 +4,8 @@ Android home-screen widget that lists outstanding Claude replies, built from the
 
 ## How it decides what's outstanding
 - **Added** when the Claude app (`com.anthropic.*`) posts a notification. Group summaries and ongoing notifications (e.g. voice mode) are ignored.
-- **Cleared** when you swipe it away / Clear all, tap it, Claude cancels it because you opened the chat, or you open it / tap ✕ / Clear from the widget.
-- **Kept** through anything else (reboot, timeout, snooze, app update). Stored on-device only.
+- **Cleared** when you tap the notification, Claude cancels it because you opened the chat, or you open it / tap ✕ / Clear from the widget (widget actions also remove the shade notification).
+- **Kept** through anything else: swiping the notification away, Clear all, reboot, timeout, snooze, app update. Stored on-device only.
 
 Android can't see whether you actually typed a reply, so "answered" = you opened that chat.
 
