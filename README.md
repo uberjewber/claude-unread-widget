@@ -1,0 +1,21 @@
+# Claude Unread widget
+
+Android home-screen widget that lists outstanding Claude replies, built from the Claude app's notifications (there is no public API for chat/unread state).
+
+## How it decides what's outstanding
+- **Added** when the Claude app (`com.anthropic.*`) posts a notification. Group summaries and ongoing notifications (e.g. voice mode) are ignored.
+- **Cleared** when you swipe it away / Clear all, tap it, Claude cancels it because you opened the chat, or you open it / tap ✕ / Clear from the widget.
+- **Kept** through anything else (reboot, timeout, snooze, app update). Stored on-device only.
+
+Android can't see whether you actually typed a reply, so "answered" = you opened that chat.
+
+## Install
+1. On the phone, open the repo's **Releases → latest** (signed in to GitHub) and download `ClaudeUnread.apk`.
+2. Install it (allow your browser to install unknown apps).
+3. Open **Claude Unread** → **Grant notification access**. If the toggle is greyed out: App info → ⋮ → **Allow restricted settings**, then retry.
+4. Long-press home screen → Widgets → **Claude Unread**.
+
+Every push to `main` rebuilds and replaces the `latest` release. Builds share one signing key (`app/signing.keystore`), so updates install over the top and keep notification access.
+
+## Widget
+Count badge, chat title, preview (2 lines), time received. Tap a row to jump to that chat (falls back to opening Claude if the original notification intent is gone, e.g. after a reboot). Light/dark aware, Claude-orange accent.

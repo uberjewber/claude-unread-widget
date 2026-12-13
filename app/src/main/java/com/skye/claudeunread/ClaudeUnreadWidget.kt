@@ -1,0 +1,189 @@
+package com.skye.claudeunread
+
+import android.content.Context
+import android.text.format.DateFormat
+import android.text.format.DateUtils
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.ColorFilter
+import androidx.glance.GlanceId
+import androidx.glance.GlanceModifier
+import androidx.glance.Image
+import androidx.glance.ImageProvider
+import androidx.glance.LocalContext
+import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionParametersOf
+import androidx.glance.action.actionStartActivity
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.lazy.LazyColumn
+import androidx.glance.appwidget.lazy.items
+import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.updateAll
+import androidx.glance.background
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
+import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
+import androidx.glance.layout.padding
+import androidx.glance.layout.size
+import androidx.glance.layout.width
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import androidx.glance.color.ColorProvider as DayNight
+import androidx.glance.unit.ColorProvider as Solid
+
+private val ClaudeOrange = Color(0xFFD97757)
+private val Bg = DayNight(day = Color(0xFFF5F4EE), night = Color(0xFF262624))
+private val Card = DayNight(day = Color(0xFFFFFFFF), night = Color(0xFF30302E))
+private val Fg = DayNight(day = Color(0xFF1F1E1D), night = Color(0xFFF5F4EE))
+private val Muted = DayNight(day = Color(0xFF73726C), night = Color(0xFFA6A39A))
+private val Accent = Solid(ClaudeOrange)
+private val OnAccent = Solid(Color.White)
+
+val KeyParam = ActionParameters.Key<String>(OpenChatActivity.EXTRA_KEY)
+
+class ClaudeUnreadWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val flow = UnreadStore.items(context)
+        provideContent {
+            val items by flow.collectAsState()
+            WidgetBody(items)
+        }
+    }
+}
+
+class ClaudeUnreadWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget = ClaudeUnreadWidget()
+}
+
+@Composable
+private fun WidgetBody(items: List<UnreadItem>) {
+    Column(
+        GlanceModifier.fillMaxSize().background(Bg).cornerRadius(20.dp).padding(12.dp)
+    ) {
+        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Image(
+                provider = ImageProvider(R.drawable.ic_spark),
+                contentDescription = null,
+                modifier = GlanceModifier.size(20.dp),
+            )
+            Spacer(GlanceModifier.width(8.dp))
+            Text(
+                text = "Claude",
+                style = TextStyle(color = Fg, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity<MainActivity>()),
+            )
+            if (items.isNotEmpty()) {
+                Box(
+                    GlanceModifier.background(Accent).cornerRadius(10.dp)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        "${items.size}",
+                        style = TextStyle(color = OnAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                    )
+                }
+                Spacer(GlanceModifier.width(10.dp))
+                Text(
+                    "Clear",
+                    style = TextStyle(color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                    modifier = GlanceModifier.clickable(actionRunCallback<ClearAllAction>()),
+                )
+            }
+        }
+        Spacer(GlanceModifier.height(8.dp))
+
+        if (items.isEmpty()) {
+            Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("All caught up", style = TextStyle(color = Muted, fontSize = 14.sp))
+            }
+        } else {
+            LazyColumn(GlanceModifier.fillMaxSize()) {
+                items(items, itemId = { it.key.hashCode().toLong() }) { item -> ItemRow(item) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ItemRow(item: UnreadItem) {
+    val ctx = LocalContext.current
+    Column(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        Row(
+            GlanceModifier.fillMaxWidth().background(Card).cornerRadius(12.dp).padding(10.dp)
+                .clickable(actionStartActivity<OpenChatActivity>(actionParametersOf(KeyParam to item.key))),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(GlanceModifier.defaultWeight()) {
+                Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        item.title,
+                        maxLines = 1,
+                        style = TextStyle(color = Fg, fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                        modifier = GlanceModifier.defaultWeight(),
+                    )
+                    Spacer(GlanceModifier.width(6.dp))
+                    Text(formatTime(ctx, item.time), style = TextStyle(color = Muted, fontSize = 11.sp))
+                }
+                if (item.text.isNotBlank()) {
+                    Text(item.text, maxLines = 2, style = TextStyle(color = Muted, fontSize = 13.sp))
+                }
+            }
+            Spacer(GlanceModifier.width(6.dp))
+            Image(
+                provider = ImageProvider(R.drawable.ic_close),
+                contentDescription = "Dismiss",
+                colorFilter = ColorFilter.tint(Muted),
+                modifier = GlanceModifier.size(20.dp)
+                    .clickable(actionRunCallback<DismissAction>(actionParametersOf(KeyParam to item.key))),
+            )
+        }
+    }
+}
+
+/** Absolute time so it never goes stale between widget redraws. */
+private fun formatTime(ctx: Context, t: Long): String =
+    if (DateUtils.isToday(t)) DateFormat.getTimeFormat(ctx).format(Date(t))
+    else SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(t))
+
+class DismissAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        parameters[KeyParam]?.let { markHandled(context, it) }
+        ClaudeUnreadWidget().updateAll(context)
+    }
+}
+
+class ClearAllAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        UnreadStore.items(context).value.forEach { markHandled(context, it.key) }
+        UnreadStore.clear(context)
+        ClaudeUnreadWidget().updateAll(context)
+    }
+}
+
+/** Removes from the widget and pulls the matching notification out of the shade. */
+fun markHandled(context: Context, key: String) {
+    UnreadStore.remove(context, key)
+    ClaudeNotificationListener.contentIntents.remove(key)
+    runCatching { ClaudeNotificationListener.instance?.cancelNotification(key) }
+}

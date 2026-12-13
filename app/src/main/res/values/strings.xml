@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Claude Unread</string>
+    <string name="widget_description">Outstanding Claude replies at a glance</string>
+</resources>

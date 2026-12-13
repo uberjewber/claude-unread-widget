@@ -1,0 +1,169 @@
+package com.skye.claudeunread
+
+import android.content.ComponentName
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.glance.appwidget.updateAll
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+
+    private val granted = mutableStateOf(false)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent { AppTheme { SetupScreen() } }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        granted.value = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
+    }
+
+    private fun openListenerSettings() {
+        val intent = if (Build.VERSION.SDK_INT >= 30) {
+            Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
+                Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                ComponentName(this, ClaudeNotificationListener::class.java).flattenToString()
+            )
+        } else Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        runCatching { startActivity(intent) }
+            .onFailure { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+    }
+
+    private fun openAppInfo() {
+        startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+        )
+    }
+
+    @Composable
+    private fun SetupScreen() {
+        val scope = rememberCoroutineScope()
+        val items by UnreadStore.items(this).collectAsState()
+        val pkgs by UnreadStore.recentPackages(this).collectAsState()
+        val hasAccess by granted
+        val claudeInstalled =
+            packageManager.getLaunchIntentForPackage(ClaudeNotificationListener.CLAUDE_PACKAGE) != null
+
+        fun refresh() = scope.launch { ClaudeUnreadWidget().updateAll(applicationContext) }
+
+        Scaffold { pad ->
+            Column(
+                Modifier.fillMaxSize().padding(pad).padding(16.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Claude Unread", style = MaterialTheme.typography.headlineMedium)
+
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Setup", fontWeight = FontWeight.Bold)
+                        Text(if (hasAccess) "✅ Notification access granted" else "❌ Notification access needed")
+                        Text(if (claudeInstalled) "✅ Claude app found" else "⚠️ Claude app not found")
+                        if (!hasAccess) {
+                            Button(onClick = { openListenerSettings() }) { Text("Grant notification access") }
+                            Text(
+                                "If the toggle is greyed out (\"Restricted setting\"), open App info → ⋮ menu → " +
+                                    "Allow restricted settings, then come back and try again.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            OutlinedButton(onClick = { openAppInfo() }) { Text("Open App info") }
+                        }
+                        Text(
+                            "Then long-press your home screen → Widgets → Claude Unread.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Outstanding (${items.size})", fontWeight = FontWeight.Bold)
+                        if (items.isEmpty()) Text("Nothing outstanding.")
+                        items.forEach {
+                            Column {
+                                Text(it.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                if (it.text.isNotBlank()) {
+                                    Text(it.text, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                UnreadStore.upsert(
+                                    this@MainActivity,
+                                    UnreadItem(
+                                        "test:${System.currentTimeMillis()}",
+                                        "Test chat",
+                                        "This is a sample message to preview the widget.",
+                                        System.currentTimeMillis(),
+                                    )
+                                )
+                                refresh()
+                            }) { Text("Add test item") }
+                            OutlinedButton(onClick = { UnreadStore.clear(this@MainActivity); refresh() }) {
+                                Text("Clear all")
+                            }
+                        }
+                    }
+                }
+
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Diagnostics: recent notifying apps", fontWeight = FontWeight.Bold)
+                        Text(
+                            "Package names only. Use this to confirm Claude shows up as com.anthropic.claude.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (pkgs.isEmpty()) Text("None yet.", style = MaterialTheme.typography.bodySmall)
+                        pkgs.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val Orange = Color(0xFFD97757)
+
+@Composable
+private fun AppTheme(content: @Composable () -> Unit) {
+    val scheme = if (isSystemInDarkTheme())
+        darkColorScheme(primary = Orange, background = Color(0xFF262624), surface = Color(0xFF262624))
+    else lightColorScheme(primary = Orange, background = Color(0xFFF5F4EE), surface = Color(0xFFF5F4EE))
+    MaterialTheme(colorScheme = scheme, content = content)
+}

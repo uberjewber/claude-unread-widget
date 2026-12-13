@@ -1,0 +1,63 @@
+package com.skye.claudeunread
+
+import android.app.Activity
+import android.app.ActivityOptions
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import androidx.glance.appwidget.updateAll
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.launch
+
+/**
+ * Widget row tap lands here (an activity launch from a widget is always allowed), then we
+ * fire Claude's own notification PendingIntent from the foreground so it opens that exact chat.
+ * Falls back to just opening the Claude app if the intent isn't available (e.g. after a reboot).
+ */
+class OpenChatActivity : Activity() {
+
+    @OptIn(DelicateCoroutinesApi::class)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val key = intent.getStringExtra(EXTRA_KEY)
+        val pi = key?.let { ClaudeNotificationListener.contentIntents[it] }
+
+        val opened = pi != null && sendPending(pi)
+        if (!opened) {
+            packageManager.getLaunchIntentForPackage(ClaudeNotificationListener.CLAUDE_PACKAGE)
+                ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ?.let { runCatching { startActivity(it) } }
+        }
+
+        // Opening the chat from the widget counts as "answered".
+        if (key != null) {
+            markHandled(this, key)
+            val app = applicationContext
+            GlobalScope.launch(Dispatchers.Default) { runCatching { ClaudeUnreadWidget().updateAll(app) } }
+        }
+        finish()
+    }
+
+    private fun sendPending(pi: PendingIntent): Boolean = try {
+        if (Build.VERSION.SDK_INT >= 34) {
+            @Suppress("DEPRECATION")
+            val opts = ActivityOptions.makeBasic()
+                .setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                )
+            pi.send(this, 0, null, null, null, null, opts.toBundle())
+        } else {
+            pi.send()
+        }
+        true
+    } catch (e: PendingIntent.CanceledException) {
+        false
+    }
+
+    companion object {
+        const val EXTRA_KEY = "notification_key"
+    }
+}
