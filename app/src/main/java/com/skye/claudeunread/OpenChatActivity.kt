@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.glance.appwidget.updateAll
@@ -22,15 +23,15 @@ class OpenChatActivity : Activity() {
     @OptIn(DelicateCoroutinesApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        when (intent.getStringExtra(EXTRA_MODE)) {
+            MODE_APP -> { launchClaude(); finish(); return }
+            MODE_NEW_CHAT -> { startNewChat(); finish(); return }
+        }
         val key = intent.getStringExtra(EXTRA_KEY)
         val pi = key?.let { ClaudeNotificationListener.contentIntents[it] }
 
         val opened = pi != null && sendPending(pi)
-        if (!opened) {
-            packageManager.getLaunchIntentForPackage(ClaudeNotificationListener.CLAUDE_PACKAGE)
-                ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                ?.let { runCatching { startActivity(it) } }
-        }
+        if (!opened) launchClaude()
 
         // Opening the chat from the widget counts as "answered".
         if (key != null) {
@@ -39,6 +40,20 @@ class OpenChatActivity : Activity() {
             GlobalScope.launch(Dispatchers.Default) { runCatching { ClaudeUnreadWidget().updateAll(app) } }
         }
         finish()
+    }
+
+    private fun launchClaude() {
+        packageManager.getLaunchIntentForPackage(ClaudeNotificationListener.CLAUDE_PACKAGE)
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ?.let { runCatching { startActivity(it) } }
+    }
+
+    /** Opens claude.ai/new in the Claude app (it handles claude.ai links); falls back to the app. */
+    private fun startNewChat() {
+        val view = Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/new"))
+            .setPackage(ClaudeNotificationListener.CLAUDE_PACKAGE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { startActivity(view) }.isFailure) launchClaude()
     }
 
     private fun sendPending(pi: PendingIntent): Boolean = try {
@@ -59,5 +74,8 @@ class OpenChatActivity : Activity() {
 
     companion object {
         const val EXTRA_KEY = "notification_key"
+        const val EXTRA_MODE = "mode"
+        const val MODE_APP = "app"
+        const val MODE_NEW_CHAT = "new_chat"
     }
 }

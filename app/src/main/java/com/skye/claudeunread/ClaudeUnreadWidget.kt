@@ -59,6 +59,7 @@ private val Accent = Solid(ClaudeOrange)
 private val OnAccent = Solid(Color.White)
 
 val KeyParam = ActionParameters.Key<String>(OpenChatActivity.EXTRA_KEY)
+val ModeParam = ActionParameters.Key<String>(OpenChatActivity.EXTRA_MODE)
 
 class ClaudeUnreadWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
@@ -84,8 +85,12 @@ private fun WidgetBody(items: List<UnreadItem>) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Image(
                 provider = ImageProvider(R.drawable.ic_spark),
-                contentDescription = null,
-                modifier = GlanceModifier.size(20.dp),
+                contentDescription = "Open Claude",
+                modifier = GlanceModifier.size(24.dp).clickable(
+                    actionStartActivity<OpenChatActivity>(
+                        actionParametersOf(ModeParam to OpenChatActivity.MODE_APP)
+                    )
+                ),
             )
             Spacer(GlanceModifier.width(8.dp))
             Text(
@@ -114,8 +119,27 @@ private fun WidgetBody(items: List<UnreadItem>) {
         Spacer(GlanceModifier.height(8.dp))
 
         if (items.isEmpty()) {
-            Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(
+                GlanceModifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text("All caught up", style = TextStyle(color = Muted, fontSize = 14.sp))
+                Spacer(GlanceModifier.height(10.dp))
+                Box(
+                    GlanceModifier.background(Accent).cornerRadius(18.dp)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .clickable(
+                            actionStartActivity<OpenChatActivity>(
+                                actionParametersOf(ModeParam to OpenChatActivity.MODE_NEW_CHAT)
+                            )
+                        )
+                ) {
+                    Text(
+                        "+  New chat",
+                        style = TextStyle(color = OnAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                    )
+                }
             }
         } else {
             LazyColumn(GlanceModifier.fillMaxSize()) {
