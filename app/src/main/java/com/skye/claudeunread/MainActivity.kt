@@ -112,11 +112,15 @@ class MainActivity : ComponentActivity() {
 
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Outstanding (${items.size})", fontWeight = FontWeight.Bold)
+                        Text("Outstanding (${items.count { !it.working }})", fontWeight = FontWeight.Bold)
                         if (items.isEmpty()) Text("Nothing outstanding.")
                         items.forEach {
                             Column {
-                                Text(it.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text(
+                                    (if (it.working) "⏳ " else "") + it.title +
+                                        (if (it.count > 1) "  ×${it.count}" else ""),
+                                    fontWeight = FontWeight.SemiBold, maxLines = 1,
+                                )
                                 if (it.text.isNotBlank()) {
                                     Text(it.text, style = MaterialTheme.typography.bodySmall, maxLines = 2)
                                 }
@@ -124,18 +128,14 @@ class MainActivity : ComponentActivity() {
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = {
-                                UnreadStore.upsert(
-                                    this@MainActivity,
-                                    UnreadItem(
-                                        "test:${System.currentTimeMillis()}",
-                                        "Test chat",
-                                        "This is a sample message to preview the widget.",
-                                        System.currentTimeMillis(),
-                                    )
+                                val now = System.currentTimeMillis()
+                                UnreadStore.addUnread(
+                                    this@MainActivity, "test", "test:$now", "Test chat",
+                                    "This is a sample message to preview the widget.", now,
                                 )
                                 refresh()
                             }) { Text("Add test item") }
-                            OutlinedButton(onClick = { UnreadStore.clear(this@MainActivity); refresh() }) {
+                            OutlinedButton(onClick = { UnreadStore.clearAll(this@MainActivity); refresh() }) {
                                 Text("Clear all")
                             }
                         }

@@ -27,15 +27,17 @@ class OpenChatActivity : Activity() {
             MODE_APP -> { launchClaude(); finish(); return }
             MODE_NEW_CHAT -> { startNewChat(); finish(); return }
         }
-        val key = intent.getStringExtra(EXTRA_KEY)
-        val pi = key?.let { ClaudeNotificationListener.contentIntents[it] }
+        val rowId = intent.getStringExtra(EXTRA_KEY)
+        val item = rowId?.let { id -> UnreadStore.items(this).value.find { it.id == id } }
+        // Newest notification for that chat that still has Claude's tap action.
+        val pi = item?.notifKeys?.asReversed()?.firstNotNullOfOrNull { ClaudeNotificationListener.contentIntents[it] }
 
         val opened = pi != null && sendPending(pi)
         if (!opened) launchClaude()
 
-        // Opening the chat from the widget counts as "answered".
-        if (key != null) {
-            markHandled(this, key)
+        // Opening a chat from the widget counts as "answered"; working rows stay until the task ends.
+        if (rowId != null && item?.working != true) {
+            markHandled(this, rowId)
             val app = applicationContext
             GlobalScope.launch(Dispatchers.Default) { runCatching { ClaudeUnreadWidget().updateAll(app) } }
         }

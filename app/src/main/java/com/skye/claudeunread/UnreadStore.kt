@@ -6,24 +6,30 @@ import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
+/**
+ * One row in the widget.
+ *  - Unread rows are one per chat ([id] = chat id) and collect every notification key for that chat.
+ *  - Working rows ([working] = true) mirror an ongoing Claude notification; id is "w:<chat id>".
+ */
 data class UnreadItem(
-    val key: String,
+    val id: String,
     val title: String,
     val text: String,
-    val time: Long,
+    val time: Long,          // latest notification
+    val firstTime: Long,     // oldest unanswered notification (drives age tint)
+    val count: Int = 1,
+    val notifKeys: List<String> = emptyList(),
+    val working: Boolean = false,
+    val progress: Int = -1,  // 0..100, or -1 if unknown
 )
 
-/**
- * Persists outstanding Claude messages in SharedPreferences (survives reboots and
- * notification-shade clears that aren't a swipe/answer) and exposes them as a StateFlow
- * so running widget sessions and the setup screen update live.
- */
 object UnreadStore {
     private const val PREFS = "unread_store"
-    private const val K_ITEMS = "items"
+    private const val K_ITEMS = "items_v2"
     private const val K_PKGS = "recent_packages"
     private const val MAX_ITEMS = 50
     private const val MAX_PKGS = 12
+    private const val MAX_KEYS = 20
 
     private val lock = Any()
     private var flow: MutableStateFlow<List<UnreadItem>>? = null
@@ -37,20 +43,61 @@ object UnreadStore {
         pkgFlow ?: MutableStateFlow(readPkgs(ctx)).also { pkgFlow = it }
     }
 
-    fun upsert(ctx: Context, item: UnreadItem) = synchronized(lock) {
-        val list = (current(ctx).filterNot { it.key == item.key } + item)
-            .sortedByDescending { it.time }
-            .take(MAX_ITEMS)
-        write(ctx, list)
-    }
+    /** A normal (finished) Claude notification for [chatId]. Also ends any working row for that chat. */
+    fun addUnread(ctx: Context, chatId: String, notifKey: String, title: String, text: String, time: Long) =
+        synchronized(lock) {
+            val cur = current(ctx).filterNot { it.id == workingId(chatId) }
+            val existing = cur.find { it.id == chatId }
+            val item = when {
+                existing == null -> UnreadItem(chatId, title, text, time, time, 1, listOf(notifKey))
+                notifKey in existing.notifKeys -> // same notification updated in place
+                    existing.copy(title = title, text = text, time = maxOf(time, existing.time))
+                else -> existing.copy(
+                    title = title, text = text, time = maxOf(time, existing.time),
+                    count = existing.count + 1,
+                    notifKeys = (existing.notifKeys + notifKey).takeLast(MAX_KEYS),
+                )
+            }
+            write(ctx, cur.filterNot { it.id == chatId } + item)
+        }
 
-    fun remove(ctx: Context, key: String): Boolean = synchronized(lock) {
+    /** An ongoing Claude notification (task in progress). */
+    fun upsertWorking(
+        ctx: Context, chatId: String, notifKey: String, title: String, text: String, time: Long, progress: Int,
+    ) = synchronized(lock) {
+        val id = workingId(chatId)
         val cur = current(ctx)
-        val next = cur.filterNot { it.key == key }
-        if (next.size != cur.size) { write(ctx, next); true } else false
+        val first = cur.find { it.id == id }?.firstTime ?: time
+        val item = UnreadItem(id, title, text, time, first, 0, listOf(notifKey), working = true, progress = progress)
+        write(ctx, cur.filterNot { it.id == id } + item)
     }
 
-    fun clear(ctx: Context) = synchronized(lock) { write(ctx, emptyList()) }
+    /** Removes the row containing [notifKey]. Returns the removed row, if any. */
+    fun removeByNotifKey(ctx: Context, notifKey: String, workingOnly: Boolean): UnreadItem? = synchronized(lock) {
+        val cur = current(ctx)
+        val hit = cur.find { notifKey in it.notifKeys && (!workingOnly || it.working) } ?: return@synchronized null
+        write(ctx, cur - hit)
+        hit
+    }
+
+    fun remove(ctx: Context, id: String): UnreadItem? = synchronized(lock) {
+        val cur = current(ctx)
+        val hit = cur.find { it.id == id } ?: return@synchronized null
+        write(ctx, cur - hit)
+        hit
+    }
+
+    fun clearUnread(ctx: Context): List<UnreadItem> = synchronized(lock) {
+        val (working, unread) = current(ctx).partition { it.working }
+        write(ctx, working)
+        unread
+    }
+
+    fun clearWorking(ctx: Context) = synchronized(lock) {
+        write(ctx, current(ctx).filterNot { it.working })
+    }
+
+    fun clearAll(ctx: Context) = synchronized(lock) { write(ctx, emptyList()) }
 
     fun notePackage(ctx: Context, pkg: String) = synchronized(lock) {
         val cur = recentPackages(ctx).value
@@ -60,31 +107,51 @@ object UnreadStore {
         pkgFlow!!.value = next
     }
 
+    private fun workingId(chatId: String) = "w:$chatId"
+
     private fun current(ctx: Context) = items(ctx).value
 
     private fun prefs(ctx: Context) =
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    /** Working rows first, then unread newest first. */
+    private fun sorted(list: List<UnreadItem>) =
+        list.sortedWith(compareByDescending<UnreadItem> { it.working }.thenByDescending { it.time })
+
     private fun write(ctx: Context, list: List<UnreadItem>) {
+        val next = sorted(list).take(MAX_ITEMS)
         val arr = JSONArray()
-        list.forEach {
+        next.forEach {
             arr.put(
                 JSONObject()
-                    .put("key", it.key).put("title", it.title)
-                    .put("text", it.text).put("time", it.time)
+                    .put("id", it.id).put("title", it.title).put("text", it.text)
+                    .put("time", it.time).put("firstTime", it.firstTime).put("count", it.count)
+                    .put("keys", JSONArray(it.notifKeys)).put("working", it.working)
+                    .put("progress", it.progress)
             )
         }
         prefs(ctx).edit().putString(K_ITEMS, arr.toString()).commit()
         items(ctx)
-        flow!!.value = list
+        flow!!.value = next
     }
 
     private fun read(ctx: Context): List<UnreadItem> = runCatching {
         val arr = JSONArray(prefs(ctx).getString(K_ITEMS, "[]"))
-        (0 until arr.length()).map { i ->
+        sorted((0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
-            UnreadItem(o.getString("key"), o.optString("title"), o.optString("text"), o.getLong("time"))
-        }.sortedByDescending { it.time }
+            val keys = o.optJSONArray("keys")
+            UnreadItem(
+                id = o.getString("id"),
+                title = o.optString("title"),
+                text = o.optString("text"),
+                time = o.getLong("time"),
+                firstTime = o.optLong("firstTime", o.getLong("time")),
+                count = o.optInt("count", 1),
+                notifKeys = keys?.let { k -> (0 until k.length()).map { k.getString(it) } } ?: emptyList(),
+                working = o.optBoolean("working", false),
+                progress = o.optInt("progress", -1),
+            )
+        })
     }.getOrDefault(emptyList())
 
     private fun readPkgs(ctx: Context): List<String> = runCatching {
