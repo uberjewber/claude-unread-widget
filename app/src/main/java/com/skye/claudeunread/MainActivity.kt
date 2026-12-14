@@ -42,6 +42,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
 
     private val granted = mutableStateOf(false)
+    private val a11yOn = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,6 +53,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         granted.value = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
+        a11yOn.value = ClaudeScreenWatcher.isEnabled(this)
     }
 
     private fun openListenerSettings() {
@@ -77,6 +79,9 @@ class MainActivity : ComponentActivity() {
         val items by UnreadStore.items(this).collectAsState()
         val pkgs by UnreadStore.recentPackages(this).collectAsState()
         val hasAccess by granted
+        val hasA11y by a11yOn
+        val headers by ClaudeScreenWatcher.lastHeaders.collectAsState()
+        val lastCleared by ClaudeScreenWatcher.lastCleared.collectAsState()
         val claudeInstalled =
             packageManager.getLaunchIntentForPackage(ClaudeNotificationListener.CLAUDE_PACKAGE) != null
 
@@ -102,6 +107,20 @@ class MainActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             OutlinedButton(onClick = { openAppInfo() }) { Text("Open App info") }
+                        }
+                        Text(
+                            if (hasA11y) "✅ Chat detection on" else "⚪ Chat detection off (optional)"
+                        )
+                        if (!hasA11y) {
+                            Text(
+                                "Lets the widget clear a chat when you open it inside Claude, even if you swiped " +
+                                    "its notification away. Only watches the Claude app's screen; nothing is stored. " +
+                                    "Settings → Accessibility → Claude Unread → turn on.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            OutlinedButton(onClick = {
+                                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            }) { Text("Open Accessibility settings") }
                         }
                         Text(
                             "Then long-press your home screen → Widgets → Claude Unread.",
@@ -144,6 +163,20 @@ class MainActivity : ComponentActivity() {
 
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Diagnostics: chat detection", fontWeight = FontWeight.Bold)
+                        Text(
+                            "Header text last seen in Claude (should include the open chat's title):",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            if (headers.isEmpty()) "—" else headers.joinToString("  |  "),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            "Last cleared by detection: ${lastCleared ?: "—"}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(" ")
                         Text("Diagnostics: recent notifying apps", fontWeight = FontWeight.Bold)
                         Text(
                             "Package names only. Use this to confirm Claude shows up as com.anthropic.claude.",

@@ -7,6 +7,8 @@ Android home-screen widget that lists outstanding Claude replies, built from the
 - **Cleared** when you tap the notification, Claude cancels it because you opened the chat, or you open it / tap ✕ / Clear from the widget (widget actions also remove the shade notification).
 - **Kept** through anything else: swiping the notification away, Clear all, reboot, timeout, snooze, app update. Stored on-device only.
 
+Optional **chat detection** (Accessibility → Claude Unread chat detection): watches only the Claude app; when a chat whose title matches a row stays open ~2 s, that row clears, even if you swiped its notification away. Uses header text outside scrolling lists so the chat list/drawer doesn't trigger it. Nothing on screen is stored.
+
 Android can't see whether you actually typed a reply, so "answered" = you opened that chat.
 
 ## Install
