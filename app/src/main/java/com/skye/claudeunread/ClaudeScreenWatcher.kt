@@ -99,6 +99,23 @@ class ClaudeScreenWatcher : AccessibilityService() {
         }
         if (title != null && UnreadStore.clearRunning(this, title)) refresh()
 
+        // Chat list: rows with a running indicator get a Running row; rows without one clear theirs.
+        val listRows = screen.listRows.filter { it.title.length <= 100 && !isGeneric(it.title) }
+        lastListRows.value = listRows.take(8).map { r ->
+            (if (r.running) "⏳ " else "") + r.title + if (r.markers.isEmpty()) "" else "  [${r.markers.joinToString()}]"
+        }
+        if (listRows.size >= 2) {
+            val now = System.currentTimeMillis()
+            var changed = false
+            listRows.forEach { r ->
+                // Only mark from a list screen (no open-chat title), so a reply streaming in an open
+                // chat's message list can't be mistaken for a chat-list row.
+                if (r.running && title == null) changed = UnreadStore.markRunning(this, r.title, now) || changed
+                else if (!r.running) changed = UnreadStore.clearRunning(this, r.title) || changed
+            }
+            if (changed) refresh()
+        }
+
         // Unread clearing: exactly one chat matched; several means a list of chats, not an open chat.
         if (matches.size != 1) { candidateId = null; return }
         val id = matches[0].id
@@ -122,7 +139,10 @@ class ClaudeScreenWatcher : AccessibilityService() {
     }
 
     private data class Header(val text: String, val clickable: Boolean)
-    private class Screen(val headers: List<Header>, val buttons: List<String>, val stopLabel: String?)
+    private class ListRow(val title: String, val running: Boolean, val markers: List<String>)
+    private class Screen(
+        val headers: List<Header>, val buttons: List<String>, val stopLabel: String?, val listRows: List<ListRow>,
+    )
 
     /**
      * Headers: text in the top quarter of the screen outside scrolling lists (toolbar/title).
@@ -133,6 +153,7 @@ class ClaudeScreenWatcher : AccessibilityService() {
         val headers = mutableListOf<Header>()
         val buttons = mutableListOf<String>()
         var stop: String? = null
+        val rows = mutableListOf<ListRow>()
         var visited = 0
         val rect = Rect()
         fun walk(node: AccessibilityNodeInfo, inList: Boolean, depth: Int) {
@@ -140,6 +161,11 @@ class ClaudeScreenWatcher : AccessibilityService() {
             val cls = node.className?.toString().orEmpty()
             val listy = inList || node.collectionInfo != null ||
                 cls.contains("RecyclerView") || cls.contains("ListView")
+            if (listy && node.isClickable) {
+                // A clickable item inside a list: summarize it as one row and don't descend further.
+                listRow(node)?.let { rows += it }
+                return
+            }
             if (!listy) {
                 val label = (node.text ?: node.contentDescription)?.toString()?.trim()
                     ?.takeIf { it.length in 2..200 }
@@ -155,7 +181,30 @@ class ClaudeScreenWatcher : AccessibilityService() {
             for (i in 0 until node.childCount) node.getChild(i)?.let { walk(it, listy, depth + 1) }
         }
         walk(root, false, 0)
-        return Screen(headers.distinct(), buttons.distinct(), stop)
+        return Screen(headers.distinct(), buttons.distinct(), stop, rows.distinctBy { it.title })
+    }
+
+    /** First text in the row is its title; a progress view or a "generating"-style label marks it running. */
+    private fun listRow(row: AccessibilityNodeInfo): ListRow? {
+        var title: String? = null
+        val markers = mutableListOf<String>()
+        var running = false
+        var visited = 0
+        fun walk(node: AccessibilityNodeInfo, depth: Int) {
+            if (visited++ > 60 || depth > 12) return
+            val cls = node.className?.toString().orEmpty()
+            if (cls.contains("ProgressBar") || node.rangeInfo != null) {
+                running = true; markers += cls.substringAfterLast('.').ifEmpty { "progress" }
+            }
+            node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { d ->
+                if (RUNNING_DESC.containsMatchIn(d)) running = true
+                if (d.length <= 40) markers += "\"$d\""
+            }
+            if (title == null) node.text?.toString()?.trim()?.takeIf { it.length >= 2 }?.let { title = it }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { walk(it, depth + 1) }
+        }
+        walk(row, 0)
+        return title?.let { ListRow(it, running, markers.distinct().take(4)) }
     }
 
     companion object {
@@ -165,16 +214,18 @@ class ClaudeScreenWatcher : AccessibilityService() {
         private const val MAX_DEPTH = 40
 
         private val STOP = Regex("(?i)\\bstop\\b")
+        private val RUNNING_DESC = Regex("(?i)(generat|respond|running|in progress|working|thinking|streaming|loading)")
         private val OVERLAY_PKGS = setOf("com.android.systemui", "android")
 
         /** Diagnostics only, in memory. */
         val lastHeaders = MutableStateFlow<List<String>>(emptyList())
         val lastButtons = MutableStateFlow<List<String>>(emptyList())
         val lastState = MutableStateFlow("—")
+        val lastListRows = MutableStateFlow<List<String>>(emptyList())
         val lastCleared = MutableStateFlow<String?>(null)
 
         private val GENERIC = Regex(
-            "(?i)^(claude|new chat|chats|projects|artifacts|search|menu|open menu|back|navigate up|more options|" +
+            "(?i)^(claude|new chat|chats|recents|starred|all chats|history|projects|artifacts|search|menu|open menu|back|navigate up|more options|" +
                 "share|settings|(claude )?(opus|sonnet|haiku|fable|mythos)\\b.*)$"
         )
 

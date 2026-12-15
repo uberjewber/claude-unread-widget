@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
         val lastCleared by ClaudeScreenWatcher.lastCleared.collectAsState()
         val watchState by ClaudeScreenWatcher.lastState.collectAsState()
         val buttons by ClaudeScreenWatcher.lastButtons.collectAsState()
+        val listRows by ClaudeScreenWatcher.lastListRows.collectAsState()
         val claudeInstalled =
             packageManager.getLaunchIntentForPackage(ClaudeNotificationListener.CLAUDE_PACKAGE) != null
 
@@ -181,6 +182,11 @@ class MainActivity : ComponentActivity() {
                         Text("Chat state: $watchState", style = MaterialTheme.typography.bodySmall)
                         Text(
                             "Buttons seen: " + (if (buttons.isEmpty()) "—" else buttons.joinToString("  |  ")),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            "Chat list rows seen (⏳ = detected running):\n" +
+                                (if (listRows.isEmpty()) "—" else listRows.joinToString("\n")),
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Text(" ")

@@ -184,11 +184,8 @@ private fun ItemRow(item: UnreadItem) {
                     Spacer(GlanceModifier.width(6.dp))
                     if (item.working) {
                         Text(
-                            when {
-                                item.id.startsWith("r:") -> "Running · since ${formatTime(ctx, item.firstTime)}"
-                                item.progress >= 0 -> "Working ${item.progress}%"
-                                else -> "Working…"
-                            },
+                            "Running · since ${formatTime(ctx, item.firstTime)}" +
+                                (if (item.progress >= 0) " · ${item.progress}%" else ""),
                             style = TextStyle(color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold),
                         )
                     } else {

@@ -69,8 +69,10 @@ object UnreadStore {
         val id = workingId(chatId)
         val cur = current(ctx)
         val first = cur.find { it.id == id }?.firstTime ?: time
-        val item = UnreadItem(id, title, text, time, first, 0, listOf(notifKey), working = true, progress = progress)
-        write(ctx, cur.filterNot { it.id == id } + item)
+        val r = runningId(title)
+        val first2 = minOf(first, cur.find { it.id == r }?.firstTime ?: first)
+        val item = UnreadItem(id, title, text, time, first2, 0, listOf(notifKey), working = true, progress = progress)
+        write(ctx, cur.filterNot { it.id == id || it.id == r } + item)
     }
 
     /** Removes the row containing [notifKey]. Returns the removed row, if any. */
@@ -99,13 +101,21 @@ object UnreadStore {
         write(ctx, current(ctx).filterNot { it.id.startsWith("w:") })
     }
 
-    /** You left Claude while [title] was still generating. */
-    fun markRunning(ctx: Context, title: String, time: Long) = synchronized(lock) {
+    /**
+     * Screen-detected: [title] is still generating (left mid-reply, or marked running in Claude's chat list).
+     * Skipped if the notification-based working row already covers it. Returns true if the store changed.
+     */
+    fun markRunning(ctx: Context, title: String, time: Long): Boolean = synchronized(lock) {
         val id = runningId(title)
         val cur = current(ctx)
-        val since = cur.find { it.id == id }?.firstTime ?: time
-        val item = UnreadItem(id, title, "Response in progress", time, since, 0, emptyList(), working = true)
+        val n = normTitle(title)
+        if (cur.any { it.id.startsWith("w:") && normTitle(it.title) == n }) return@synchronized false
+        val existing = cur.find { it.id == id }
+        if (existing != null && time - existing.time < 60_000) return@synchronized false // seen recently
+        val item = UnreadItem(id, title, "Response in progress", time, existing?.firstTime ?: time, 0,
+            emptyList(), working = true)
         write(ctx, cur.filterNot { it.id == id } + item)
+        existing == null
     }
 
     /** You're looking at [title] in Claude again, so it doesn't need a running row. */
@@ -122,11 +132,12 @@ object UnreadStore {
     fun expireRunning(ctx: Context, maxAgeMs: Long = RUNNING_TIMEOUT_MS): Boolean = synchronized(lock) {
         val now = System.currentTimeMillis()
         val cur = current(ctx)
-        val stale = cur.filter { it.id.startsWith("r:") && now - it.firstTime > maxAgeMs }
+        // Based on when it was last seen running, so a long task still marked in the chat list stays.
+        val stale = cur.filter { it.id.startsWith("r:") && now - it.time > maxAgeMs }
         if (stale.isEmpty()) return@synchronized false
         val converted = stale.filter { s -> cur.none { it.id == "t:${s.title}" } }.map {
-            UnreadItem("t:${it.title}", it.title, "Finished while you were away", it.firstTime + maxAgeMs,
-                it.firstTime + maxAgeMs)
+            UnreadItem("t:${it.title}", it.title, "Finished while you were away", it.time + maxAgeMs,
+                it.time + maxAgeMs)
         }
         write(ctx, cur - stale.toSet() + converted)
         true
