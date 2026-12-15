@@ -54,6 +54,10 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         granted.value = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
         a11yOn.value = ClaudeScreenWatcher.isEnabled(this)
+        // Permission granted but not bound (common right after installing an update): reconnect.
+        if (granted.value && !ClaudeNotificationListener.connected.value) {
+            ClaudeNotificationListener.forceRebind(this)
+        }
     }
 
     private fun openListenerSettings() {
@@ -80,6 +84,8 @@ class MainActivity : ComponentActivity() {
         val pkgs by UnreadStore.recentPackages(this).collectAsState()
         val hasAccess by granted
         val hasA11y by a11yOn
+        val listening by ClaudeNotificationListener.connected.collectAsState()
+        val lastNotif by ClaudeNotificationListener.lastClaude.collectAsState()
         val headers by ClaudeScreenWatcher.lastHeaders.collectAsState()
         val lastCleared by ClaudeScreenWatcher.lastCleared.collectAsState()
         val watchState by ClaudeScreenWatcher.lastState.collectAsState()
@@ -101,6 +107,14 @@ class MainActivity : ComponentActivity() {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Setup", fontWeight = FontWeight.Bold)
                         Text(if (hasAccess) "✅ Notification access granted" else "❌ Notification access needed")
+                        if (hasAccess) {
+                            Text(if (listening) "✅ Listener connected" else "❌ Listener not connected")
+                            if (!listening) {
+                                OutlinedButton(onClick = { ClaudeNotificationListener.forceRebind(this@MainActivity) }) {
+                                    Text("Reconnect listener")
+                                }
+                            }
+                        }
                         Text(if (claudeInstalled) "✅ Claude app found" else "⚠️ Claude app not found")
                         if (!hasAccess) {
                             Button(onClick = { openListenerSettings() }) { Text("Grant notification access") }
@@ -166,6 +180,9 @@ class MainActivity : ComponentActivity() {
 
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Diagnostics: notifications", fontWeight = FontWeight.Bold)
+                        Text("Last Claude notification: $lastNotif", style = MaterialTheme.typography.bodySmall)
+                        Text(" ")
                         Text("Diagnostics: chat detection", fontWeight = FontWeight.Bold)
                         Text(
                             "Header text last seen in Claude (should include the open chat's title):",

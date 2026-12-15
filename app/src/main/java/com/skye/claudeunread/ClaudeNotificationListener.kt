@@ -2,6 +2,9 @@ package com.skye.claudeunread
 
 import android.app.Notification
 import android.app.PendingIntent
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.PackageManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
@@ -19,6 +22,7 @@ class ClaudeNotificationListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         instance = this
+        connected.value = true
         // Working rows only make sense while their ongoing notification exists; rebuild them.
         UnreadStore.clearWorking(this)
         activeNotifications?.filter { isClaude(it) }?.forEach { handlePosted(it) }
@@ -27,6 +31,9 @@ class ClaudeNotificationListener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         if (instance === this) instance = null
+        connected.value = false
+        // Ask the system to bind us again (it doesn't always do this on its own after an update).
+        runCatching { requestRebind(ComponentName(this, ClaudeNotificationListener::class.java)) }
     }
 
     override fun onDestroy() {
@@ -38,7 +45,12 @@ class ClaudeNotificationListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         UnreadStore.notePackage(this, sbn.packageName)
         if (!isClaude(sbn)) return
-        if (handlePosted(sbn)) refreshWidget()
+        val changed = handlePosted(sbn)
+        val n = sbn.notification
+        lastClaude.value = "${java.text.DateFormat.getTimeInstance().format(java.util.Date())}: " +
+            "\"${n.extras.getCharSequence(Notification.EXTRA_TITLE) ?: ""}\" " +
+            "ongoing=${isOngoing(sbn)} category=${n.category} → " + if (changed) "added" else "skipped"
+        if (changed) refreshWidget()
     }
 
     override fun onNotificationRemoved(
@@ -132,5 +144,20 @@ class ClaudeNotificationListener : NotificationListenerService() {
         val contentIntents = ConcurrentHashMap<String, PendingIntent>()
 
         @Volatile var instance: ClaudeNotificationListener? = null
+
+        /** Diagnostics, in memory. */
+        val connected = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val lastClaude = kotlinx.coroutines.flow.MutableStateFlow("none since app start")
+
+        /** Forces Android to re-bind the listener: request, then toggle the component as a fallback. */
+        fun forceRebind(ctx: Context) {
+            val cn = ComponentName(ctx, ClaudeNotificationListener::class.java)
+            runCatching { requestRebind(cn) }
+            val pm = ctx.packageManager
+            runCatching {
+                pm.setComponentEnabledSetting(cn, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+                pm.setComponentEnabledSetting(cn, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+            }
+        }
     }
 }
