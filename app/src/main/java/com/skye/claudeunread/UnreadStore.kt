@@ -46,7 +46,8 @@ object UnreadStore {
     /** A normal (finished) Claude notification for [chatId]. Also ends any working row for that chat. */
     fun addUnread(ctx: Context, chatId: String, notifKey: String, title: String, text: String, time: Long) =
         synchronized(lock) {
-            val cur = current(ctx).filterNot { it.id == workingId(chatId) }
+            // A finished reply ends any working row (notification) or running row (screen-detected) for the chat.
+            val cur = current(ctx).filterNot { it.id == workingId(chatId) || it.id == runningId(title) }
             val existing = cur.find { it.id == chatId }
             val item = when {
                 existing == null -> UnreadItem(chatId, title, text, time, time, 1, listOf(notifKey))
@@ -93,9 +94,49 @@ object UnreadStore {
         unread
     }
 
+    /** Drops notification-based working rows (rebuilt from the shade on reconnect). */
     fun clearWorking(ctx: Context) = synchronized(lock) {
-        write(ctx, current(ctx).filterNot { it.working })
+        write(ctx, current(ctx).filterNot { it.id.startsWith("w:") })
     }
+
+    /** You left Claude while [title] was still generating. */
+    fun markRunning(ctx: Context, title: String, time: Long) = synchronized(lock) {
+        val id = runningId(title)
+        val cur = current(ctx)
+        val since = cur.find { it.id == id }?.firstTime ?: time
+        val item = UnreadItem(id, title, "Response in progress", time, since, 0, emptyList(), working = true)
+        write(ctx, cur.filterNot { it.id == id } + item)
+    }
+
+    /** You're looking at [title] in Claude again, so it doesn't need a running row. */
+    fun clearRunning(ctx: Context, title: String): Boolean = synchronized(lock) {
+        val cur = current(ctx)
+        val next = cur.filterNot { it.id == runningId(title) }
+        if (next.size != cur.size) { write(ctx, next); true } else false
+    }
+
+    /**
+     * Running rows with no finishing notification after [maxAgeMs] are assumed done and become unread,
+     * since you left mid-reply and haven't seen the result. Returns true if anything changed.
+     */
+    fun expireRunning(ctx: Context, maxAgeMs: Long = RUNNING_TIMEOUT_MS): Boolean = synchronized(lock) {
+        val now = System.currentTimeMillis()
+        val cur = current(ctx)
+        val stale = cur.filter { it.id.startsWith("r:") && now - it.firstTime > maxAgeMs }
+        if (stale.isEmpty()) return@synchronized false
+        val converted = stale.filter { s -> cur.none { it.id == "t:${s.title}" } }.map {
+            UnreadItem("t:${it.title}", it.title, "Finished while you were away", it.firstTime + maxAgeMs,
+                it.firstTime + maxAgeMs)
+        }
+        write(ctx, cur - stale.toSet() + converted)
+        true
+    }
+
+    fun normTitle(s: String) = s.trim().trimEnd('…', '.').lowercase()
+
+    private fun runningId(title: String) = "r:${normTitle(title)}"
+
+    const val RUNNING_TIMEOUT_MS = 30 * 60 * 1000L
 
     fun clearAll(ctx: Context) = synchronized(lock) { write(ctx, emptyList()) }
 

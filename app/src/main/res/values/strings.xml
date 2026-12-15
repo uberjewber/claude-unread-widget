@@ -2,5 +2,5 @@
     <string name="app_name">Claude Unread</string>
     <string name="widget_description">Outstanding Claude replies at a glance</string>
     <string name="a11y_label">Claude Unread chat detection</string>
-    <string name="a11y_description">Watches only the Claude app. When you open a chat that has an unread row in the Claude Unread widget, that row is cleared. Screen content is not stored or sent anywhere.</string>
+    <string name="a11y_description">Reads only the Claude app's screen: clears a widget row when you open that chat, and notes when you leave a chat that is still generating. For other apps it only notices that you switched away from Claude. Nothing is stored or sent anywhere.</string>
 </resources>

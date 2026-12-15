@@ -82,6 +82,8 @@ class MainActivity : ComponentActivity() {
         val hasA11y by a11yOn
         val headers by ClaudeScreenWatcher.lastHeaders.collectAsState()
         val lastCleared by ClaudeScreenWatcher.lastCleared.collectAsState()
+        val watchState by ClaudeScreenWatcher.lastState.collectAsState()
+        val buttons by ClaudeScreenWatcher.lastButtons.collectAsState()
         val claudeInstalled =
             packageManager.getLaunchIntentForPackage(ClaudeNotificationListener.CLAUDE_PACKAGE) != null
 
@@ -113,8 +115,8 @@ class MainActivity : ComponentActivity() {
                         )
                         if (!hasA11y) {
                             Text(
-                                "Lets the widget clear a chat when you open it inside Claude, even if you swiped " +
-                                    "its notification away. Only watches the Claude app's screen; nothing is stored. " +
+                                "Clears a chat when you open it inside Claude (even if you swiped its notification away) and shows " +
+                                    "\"Running\" for chats you leave mid-reply. Reads only Claude's screen; nothing is stored. " +
                                     "Settings → Accessibility → Claude Unread → turn on.",
                                 style = MaterialTheme.typography.bodySmall,
                             )
@@ -174,6 +176,11 @@ class MainActivity : ComponentActivity() {
                         )
                         Text(
                             "Last cleared by detection: ${lastCleared ?: "—"}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text("Chat state: $watchState", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "Buttons seen: " + (if (buttons.isEmpty()) "—" else buttons.joinToString("  |  ")),
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Text(" ")

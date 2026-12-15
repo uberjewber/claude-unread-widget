@@ -67,6 +67,7 @@ class ClaudeUnreadWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        UnreadStore.expireRunning(context)
         val flow = UnreadStore.items(context)
         provideContent {
             val items by flow.collectAsState()
@@ -183,7 +184,11 @@ private fun ItemRow(item: UnreadItem) {
                     Spacer(GlanceModifier.width(6.dp))
                     if (item.working) {
                         Text(
-                            if (item.progress >= 0) "Working ${item.progress}%" else "Working…",
+                            when {
+                                item.id.startsWith("r:") -> "Running · since ${formatTime(ctx, item.firstTime)}"
+                                item.progress >= 0 -> "Working ${item.progress}%"
+                                else -> "Working…"
+                            },
                             style = TextStyle(color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold),
                         )
                     } else {
@@ -198,7 +203,8 @@ private fun ItemRow(item: UnreadItem) {
                     Text(item.text, maxLines = 2, style = TextStyle(color = Muted, fontSize = 13.sp))
                 }
             }
-            if (!item.working) {
+            // Notification-backed working rows can't be dismissed; screen-detected running rows can.
+            if (!item.working || item.id.startsWith("r:")) {
                 Spacer(GlanceModifier.width(6.dp))
                 Image(
                     provider = ImageProvider(R.drawable.ic_close),

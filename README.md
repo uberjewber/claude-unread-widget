@@ -22,5 +22,6 @@ Every push to `main` rebuilds and replaces the `latest` release. Builds share on
 ## Widget
 - **One row per chat**: repeat notifications for the same chat merge into one row with a ×N count; opening the chat clears them all.
 - **Working rows**: ongoing Claude notifications (long tasks) show at the top as "Working…" (with % if Claude reports progress). They disappear when the ongoing notification ends; Claude's "done" notification, if any, becomes a normal unread row. Media/call-style ongoing notifications (e.g. voice mode) are ignored.
+- **Running rows** (needs chat detection): if you leave Claude while a reply is still generating (a Stop button is on screen), that chat shows "Running · since <time>" until its reply notification arrives. Reopening the chat removes it; if no notification shows up within 30 min it becomes an unread row ("Finished while you were away").
 - **Age tint**: chats waiting more than 12 h get an orange-tinted card and time. The widget redraws hourly so this updates on its own.
 Count badge, chat title, preview (2 lines), time received. Tap a row to jump to that chat (falls back to opening Claude if the original notification intent is gone, e.g. after a reboot). Light/dark aware, Claude-orange accent.
