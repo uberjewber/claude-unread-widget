@@ -23,6 +23,14 @@ jobs:
         with:
           gradle-version: "8.14.3"
 
+      - name: Decrypt signing key
+        env:
+          SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
+        run: |
+          test -n "$SIGNING_PASSPHRASE" || { echo "Add the SIGNING_PASSPHRASE repo secret"; exit 1; }
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+            -in app/signing.keystore.enc -out app/signing.keystore -pass env:SIGNING_PASSPHRASE
+
       - name: Build release APK
         run: gradle :app:assembleRelease --stacktrace --no-daemon
 

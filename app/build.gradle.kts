@@ -16,24 +16,27 @@ android {
         versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
     }
 
-    // Fixed key committed to the (private) repo so each CI build installs over the last one
-    // without uninstalling, which would also revoke notification access.
+    // One fixed key so every build installs over the last (keeps notification access).
+    // CI decrypts app/signing.keystore.enc with the SIGNING_PASSPHRASE secret; local builds without
+    // the decrypted key fall back to the debug key.
+    val keystore = file("signing.keystore")
     signingConfigs {
         create("personal") {
-            storeFile = file("signing.keystore")
+            storeFile = keystore
             storePassword = "android"
             keyAlias = "claudeunread"
             keyPassword = "android"
         }
     }
+    val signing = if (keystore.exists()) signingConfigs.getByName("personal") else signingConfigs.getByName("debug")
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("personal")
+            signingConfig = signing
         }
         debug {
-            signingConfig = signingConfigs.getByName("personal")
+            signingConfig = signing
         }
     }
 

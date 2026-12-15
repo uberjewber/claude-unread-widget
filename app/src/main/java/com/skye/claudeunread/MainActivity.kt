@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         granted.value = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
         a11yOn.value = ClaudeScreenWatcher.isEnabled(this)
+        Updater.checkAndInstall(this)
         // Permission granted but not bound (common right after installing an update): reconnect.
         if (granted.value && !ClaudeNotificationListener.connected.value) {
             ClaudeNotificationListener.forceRebind(this)
@@ -86,6 +87,7 @@ class MainActivity : ComponentActivity() {
         val hasA11y by a11yOn
         val listening by ClaudeNotificationListener.connected.collectAsState()
         val lastNotif by ClaudeNotificationListener.lastClaude.collectAsState()
+        val updateStatus by Updater.status.collectAsState()
         val headers by ClaudeScreenWatcher.lastHeaders.collectAsState()
         val lastCleared by ClaudeScreenWatcher.lastCleared.collectAsState()
         val watchState by ClaudeScreenWatcher.lastState.collectAsState()
@@ -102,6 +104,29 @@ class MainActivity : ComponentActivity() {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text("Claude Unread", style = MaterialTheme.typography.headlineMedium)
+
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Updates", fontWeight = FontWeight.Bold)
+                        Text("Installed build #${Updater.currentBuild(this@MainActivity)}")
+                        Text(updateStatus, style = MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { Updater.checkAndInstall(this@MainActivity, force = true) }) {
+                                Text("Check now")
+                            }
+                            if (!packageManager.canRequestPackageInstalls()) {
+                                OutlinedButton(onClick = {
+                                    startActivity(
+                                        Intent(
+                                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                            Uri.parse("package:$packageName"),
+                                        )
+                                    )
+                                }) { Text("Allow installs") }
+                            }
+                        }
+                    }
+                }
 
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
