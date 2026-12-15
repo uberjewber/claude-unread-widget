@@ -35,6 +35,7 @@ class ClaudeScreenWatcher : AccessibilityService() {
     private val expireRunnable = Runnable { if (UnreadStore.expireRunning(this)) refresh() }
 
     private var inClaude = false
+    private var lastScanAt = 0L
     private var lastTitle: String? = null
     private var lastGenerating = false
 
@@ -45,8 +46,12 @@ class ClaudeScreenWatcher : AccessibilityService() {
         val pkg = event?.packageName?.toString() ?: return
         if (pkg.startsWith("com.anthropic.")) {
             inClaude = true
+            // Scan right away (throttled), plus once more after things settle, so a quick
+            // send-then-leave still sees the Stop button.
+            val now = System.currentTimeMillis()
             handler.removeCallbacks(scanRunnable)
-            handler.postDelayed(scanRunnable, DEBOUNCE_MS)
+            if (now - lastScanAt >= THROTTLE_MS) scan()
+            handler.postDelayed(scanRunnable, THROTTLE_MS)
             return
         }
         // Another app came to the front (ignore the notification shade / system overlays).
@@ -77,6 +82,7 @@ class ClaudeScreenWatcher : AccessibilityService() {
     }
 
     private fun scan() {
+        lastScanAt = System.currentTimeMillis()
         val root = rootInActiveWindow ?: return
         if (root.packageName?.toString()?.startsWith("com.anthropic.") != true) return
 
@@ -208,7 +214,7 @@ class ClaudeScreenWatcher : AccessibilityService() {
     }
 
     companion object {
-        private const val DEBOUNCE_MS = 600L
+        private const val THROTTLE_MS = 250L
         private const val DWELL_MS = 2000L
         private const val MAX_NODES = 800
         private const val MAX_DEPTH = 40
