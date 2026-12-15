@@ -36,6 +36,7 @@ class ClaudeScreenWatcher : AccessibilityService() {
 
     private var inClaude = false
     private var lastScanAt = 0L
+    private var sentAt = 0L
     private var lastTitle: String? = null
     private var lastGenerating = false
 
@@ -46,6 +47,10 @@ class ClaudeScreenWatcher : AccessibilityService() {
         val pkg = event?.packageName?.toString() ?: return
         if (pkg.startsWith("com.anthropic.")) {
             inClaude = true
+            if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED && isSendClick(event)) {
+                sentAt = System.currentTimeMillis()
+                lastState.value = "Send tapped${lastTitle?.let { " in \"$it\"" } ?: ""}"
+            }
             // Scan right away (throttled), plus once more after things settle, so a quick
             // send-then-leave still sees the Stop button.
             val now = System.currentTimeMillis()
@@ -73,7 +78,11 @@ class ClaudeScreenWatcher : AccessibilityService() {
         handler.removeCallbacks(scanRunnable)
         candidateId = null
         val title = lastTitle
-        if (lastGenerating && title != null) {
+        // Running if the Stop button was showing, or you tapped Send moments ago (Claude can take a
+        // second or two to show Stop, and you may already be gone by then).
+        val justSent = System.currentTimeMillis() - sentAt < SEND_WINDOW_MS
+        sentAt = 0L
+        if ((lastGenerating || justSent) && title != null) {
             UnreadStore.markRunning(this, title, System.currentTimeMillis())
             handler.removeCallbacks(expireRunnable)
             handler.postDelayed(expireRunnable, UnreadStore.RUNNING_TIMEOUT_MS + 1000)
@@ -138,6 +147,18 @@ class ClaudeScreenWatcher : AccessibilityService() {
             candidateId = null
             refresh()
         }
+    }
+
+    private fun isSendClick(event: AccessibilityEvent): Boolean {
+        val labels = buildList {
+            event.contentDescription?.let { add(it.toString()) }
+            event.text?.forEach { add(it.toString()) }
+            event.source?.let { n ->
+                n.contentDescription?.let { add(it.toString()) }
+                n.text?.let { add(it.toString()) }
+            }
+        }
+        return labels.any { SEND.matches(it.trim()) }
     }
 
     private fun refresh() {
@@ -215,6 +236,8 @@ class ClaudeScreenWatcher : AccessibilityService() {
 
     companion object {
         private const val THROTTLE_MS = 250L
+        private const val SEND_WINDOW_MS = 10_000L
+        private val SEND = Regex("(?i)^send( message)?$")
         private const val DWELL_MS = 2000L
         private const val MAX_NODES = 800
         private const val MAX_DEPTH = 40
